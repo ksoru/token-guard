@@ -20,3 +20,15 @@ Set `TOKEN_GUARD_RESTART=1` in the environment of whoever runs the helper, then 
 - The 400k window and 300k limits are your numbers, not read from the model.
 - `--permission-mode auto` assumes the headless run may be classified/denied like any auto session; use `acceptEdits` by editing the script if you prefer.
 - Tests: `node test/run-tests.js`.
+
+## Successor sessions
+When the lead is busy waiting for subagents and its context is large (the 200k hint says so), do not wait: start the successor early, give it the new jobs, and let both talk through a mailbox. When the lead's agents are done, the lead saves everything, runs the handover, and stops; the successor carries on alone.
+
+- **Start**: `TOKEN_GUARD_RESTART=1` then `powershell -File scripts\start-successor.ps1 -WorkDir <project> -JobsFile <jobs.md> [-Mailbox <dir>]` (default mailbox `<WorkDir>\.token-guard\mailbox`). Same guards as the restart helper (lock `successor.lock`, 30 min cooldown, max 3 per day, log in the state dir). It writes the full instructions to `<mailbox>\successor-prompt.md` and starts `claude -p` with a one-line prompt pointing at it.
+- **Mailbox**: two append-only files, `lead-to-successor.jsonl` and `successor-to-lead.jsonl`, one JSON object per line `{ts, from, type, text}`, type `info|question|done|handover`. At the start of every work step each side runs `node scripts/mailbox.js read-new <mailbox> <lead|successor>` (cursor file = byte offset, an unchanged file costs one stat) and writes a line with `append` when it finishes a job or needs a decision. `tail` shows the last lines of both files.
+- **No file conflicts**: two sessions never edit the same files. The lead keeps `main` for jobs it already owns; the successor works on `git switch -c successor/<topic>`; only the lead merges to main, after a `done` line. The handoff file is edited by one session at a time (the successor owns it after the `handover` line).
+- **Handover**: when its agents are done the lead writes a summary file and runs `node scripts/handover.js <mailbox> <summary-file>`. That appends a `handover` line (text = the summary path) and writes `lead-stopped.flag`. The successor treats the flag as "the lead is gone, I own everything" (it may then merge its own branch).
+- At 300k the hook tells the model to save the handoff, run the handover, and stop.
+
+## Advisor
+The advisor model is a user setting: `"advisorModel": "opus"` in settings.json, or `claude --advisor opus` at start. A plugin cannot set it (no documented way), so token-guard does not.

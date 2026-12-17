@@ -1,2 +1,3 @@
 # PROGRESS
 All 4 deliverables DONE (hook, watcher, restart helper, manifests+README+tests). Tests: node test/run-tests.js (14 pass).
+Successor/mailbox/handover extension DONE: start-successor.ps1, mailbox.js, handover.js, hook text, README. Tests: node test/run-tests.js.

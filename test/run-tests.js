@@ -32,4 +32,26 @@ ok(w.status === 0 && !fs.existsSync(path.join(tmp, 'agents-over-limit.txt')), 'l
 // restart helper must refuse when switch is off
 const r = spawnSync('powershell', ['-NoProfile', '-File', path.join(__dirname, '..', 'scripts', 'restart-headless.ps1'), '-Manual'], { env: { ...env, TOKEN_GUARD_RESTART: '' }, encoding: 'utf8' });
 ok(r.status === 1 && /not 1/.test(r.stdout), 'restart refused when TOKEN_GUARD_RESTART unset');
+// 200k hint mentions successor; 300k mentions handover
+ok(/SUCCESSOR/.test(run(200000, { session_id: 's9' })), '200k suggests successor');
+ok(/handover/.test(run(305000, { session_id: 's9' })), '300k mentions handover');
+// mailbox: append, cursor read-new, partial line, other side isolation
+const mb = require('../scripts/mailbox.js'), { handover } = require('../scripts/handover.js'), md = path.join(tmp, 'mb');
+mb.append(md, 'lead', 'info', 'one'); mb.append(md, 'lead', 'question', 'two');
+let got = mb.readNew(md, 'successor'); ok(got.length === 2 && got[0].text === 'one' && got[1].type === 'question', 'readNew returns both lines');
+ok(mb.readNew(md, 'successor').length === 0, 'cursor: second read empty');
+mb.append(md, 'lead', 'done', 'three'); fs.appendFileSync(mb.fileOf(md, 'lead'), '{"half":');
+got = mb.readNew(md, 'successor'); ok(got.length === 1 && got[0].text === 'three', 'only new complete line, half line ignored');
+ok(mb.readNew(md, 'lead').length === 0, 'lead does not read its own file');
+mb.append(md, 'successor', 'done', 'x'); ok(mb.readNew(md, 'lead')[0].text === 'x', 'lead reads successor file');
+let threw = false; try { mb.append(md, 'lead', 'bogus', 'x'); } catch (e) { threw = true; } ok(threw, 'bad type rejected');
+// handover: line + flag, and refuses missing summary
+var md2; const sum = path.join(tmp, 'sum.md'); fs.writeFileSync(sum, 'state');
+md2 = path.join(tmp, 'mb2'); ok(!fs.existsSync(path.join(md2, 'lead-stopped.flag')), 'no flag before handover');
+let t2 = false; try { handover(md2, path.join(tmp, 'nope.md')); } catch (e) { t2 = true; } ok(t2 && !fs.existsSync(path.join(md2, 'lead-stopped.flag')), 'handover without summary refused');
+handover(md2, sum); const h = mb.tail(md2, 1).map(l => { try { return JSON.parse(l); } catch (e) { return {}; } }).find(o => o.type === 'handover');
+ok(fs.existsSync(path.join(md2, 'lead-stopped.flag')) && h && h.text === sum, 'handover writes flag and line');
+// successor starter refuses when switch off
+const r2 = spawnSync('powershell', ['-NoProfile', '-File', path.join(__dirname, '..', 'scripts', 'start-successor.ps1'), '-WorkDir', tmp, '-JobsFile', sum], { env: { ...env, TOKEN_GUARD_RESTART: '' }, encoding: 'utf8' });
+ok(r2.status === 1 && /not 1/.test(r2.stdout), 'successor refused when TOKEN_GUARD_RESTART unset');
 process.exit(fail);
