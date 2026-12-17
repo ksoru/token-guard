@@ -1,0 +1,1 @@
+{ "name": "token-guard", "version": "0.1.0", "description": "Shows the lead session its context size, flags subagents over 300k tokens, and offers a guarded headless restart." }
