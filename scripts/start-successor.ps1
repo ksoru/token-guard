@@ -1,13 +1,18 @@
 <#
- token-guard successor starter. Starts ONE headless successor session EARLY, while the lead still waits for agents.
- Usage: powershell -File start-successor.ps1 -WorkDir <project-folder> -JobsFile <jobs.md> [-Mailbox <dir>]
+ token-guard successor starter. Starts ONE successor session EARLY, while the lead still waits for agents.
+ Usage: powershell -File start-successor.ps1 -WorkDir <project-folder> -JobsFile <jobs.md> [-Mailbox <dir>] [-Headless] [-Resume]
+ DEFAULT = visible: a new tab in the current Windows Terminal window (wt.exe -w 0 new-tab ...) running the normal
+ INTERACTIVE claude via successor-tab.ps1; if wt.exe is missing, a new PowerShell window instead.
+ -Headless = old behaviour: hidden `claude -p`, log in the state dir. -Resume = branch/work already exist, a
+ replacement successor continues from where the previous one stopped (prompt says so).
+ Env TOKEN_GUARD_WT overrides the wt.exe path (tests).
  OFF unless env TOKEN_GUARD_RESTART=1. Guards: lock file (one at a time), 30 min cooldown, max 3 starts/day
  (TOKEN_GUARD_MAX_PER_DAY), log file in the state dir (it holds only claude's output, never env or secrets).
  The long prompt is written to <Mailbox>\successor-prompt.md and the session gets a one-line prompt pointing at it,
  so no quoting problems. Flags used (verified in `claude --help`): -p, --permission-mode, --output-format.
  Exit codes: 0 started, 1 refused (reason printed).
 #>
-param([Parameter(Mandatory)][string]$WorkDir, [Parameter(Mandatory)][string]$JobsFile, [string]$Mailbox)
+param([Parameter(Mandatory)][string]$WorkDir, [Parameter(Mandatory)][string]$JobsFile, [string]$Mailbox, [switch]$Headless, [switch]$Resume)
 $ErrorActionPreference = 'Stop'
 function Refuse($m) { Write-Output "token-guard: not starting successor - $m"; exit 1 }
 if ($env:TOKEN_GUARD_RESTART -ne '1') { Refuse 'TOKEN_GUARD_RESTART is not 1' }
@@ -28,8 +33,9 @@ if ($st.count -ge $max) { Refuse "daily limit $max reached" }
 if (((Get-Date) - [datetime]$st.last).TotalMinutes -lt 30) { Refuse 'cooldown: last start under 30 minutes ago' }
 $mb = Join-Path $PSScriptRoot 'mailbox.js'
 # The prompt the successor reads. Keep in sync with README "Successor sessions".
+$resumeText = if ($Resume) { "THIS IS A REPLACEMENT SUCCESSOR: a previous successor already worked here, so the branch successor/<topic> and some work exist. BEFORE anything else read the mailbox (both files, node `"$mb`" tail `"$Mailbox`" 20), the handoff file, git status and git log, and continue from where the previous one stopped; do not redo finished jobs.`n" } else { '' }
 $p = @"
-You are the SUCCESSOR session. A LEAD session is still running in the same folder, waiting for its subagents; its context is large, so you start early and take the new jobs now.
+$($resumeText)You are the SUCCESSOR session. A LEAD session is still running in the same folder, waiting for its subagents; its context is large, so you start early and take the new jobs now.
 Work folder: $WorkDir
 Job list (read it first): $JobsFile
 Mailbox directory: $Mailbox
@@ -49,9 +55,24 @@ Set-Content -LiteralPath (Join-Path $Mailbox 'successor-prompt.md') -Value $p -E
 if (Test-Path (Join-Path $Mailbox 'lead-stopped.flag')) { Remove-Item (Join-Path $Mailbox 'lead-stopped.flag') -Force } # new run: stale flag would mislead
 New-Item -ItemType File -Force $lock | Out-Null
 $st.count++; $st.last = (Get-Date).ToString('s'); ($st | ConvertTo-Json) | Set-Content $stf
+$pf = Join-Path $Mailbox 'successor-prompt.md'
+if ($Headless) {
 $log = Join-Path $dir ("successor-{0}.log" -f (Get-Date).ToString('yyyyMMdd-HHmmss'))
-$short = "You are the successor session. Read $Mailbox\successor-prompt.md and follow it."
+$short = "You are the successor session. Read $pf and follow it."
 # The lock is removed when the child exits.
 $cmd = "try { Set-Location -LiteralPath '$($WorkDir -replace "'","''")'; claude -p '$($short -replace "'","''")' --permission-mode auto --output-format text *> '$log' } finally { Remove-Item '$lock' -Force -ErrorAction SilentlyContinue }"
 Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',$cmd
-Write-Output "token-guard: started successor session, log: $log, mailbox: $Mailbox"
+Write-Output "token-guard: started headless successor session, log: $log, mailbox: $Mailbox"
+exit 0
+}
+# Visible: all values go as quoted -File parameters (a wt tab does not inherit this shell's env).
+$tab = Join-Path $PSScriptRoot 'successor-tab.ps1'
+$tabArgs = "-NoProfile -NoExit -File `"$tab`" -WorkDir `"$WorkDir`" -PromptFile `"$pf`" -Lock `"$lock`" -StateDir `"$dir`""
+$wt = if ($env:TOKEN_GUARD_WT) { $env:TOKEN_GUARD_WT } else { (Get-Command wt.exe -ErrorAction SilentlyContinue).Source }
+if ($wt) {
+  Start-Process $wt -ArgumentList "-w 0 new-tab --title successor -d `"$WorkDir`" powershell $tabArgs"
+  Write-Output "token-guard: started VISIBLE successor in a new Windows Terminal tab, mailbox: $Mailbox"
+} else {
+  Start-Process powershell -ArgumentList $tabArgs
+  Write-Output "token-guard: wt.exe not found; started successor in a new PowerShell window, mailbox: $Mailbox"
+}

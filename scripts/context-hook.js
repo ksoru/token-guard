@@ -23,9 +23,9 @@ try {
   if (crossed < fired || crossed === 0) process.exit(0);
   const win = Number(process.env.TOKEN_GUARD_WINDOW) || 400000;
   let msg = `context: ${Math.round(tokens / 1000)}k tokens (${Math.round(100 * tokens / win)}% of ${Math.round(win / 1000)}k)`;
-  if (crossed === 200000) msg += ' - if subagents are still running, start the SUCCESSOR session now (scripts/start-successor.ps1) instead of waiting; talk to it through the mailbox.';
+  if (crossed === 200000) msg += ' - if subagents are still running, start the visible SUCCESSOR now (scripts/start-successor.ps1, opens a new tab), then hand over (scripts/handover.js) and close the lead (scripts/close-lead.ps1) when the agents are done; talk to it through the mailbox.';
   if (crossed >= 300000) {
-    msg += ' - LIMIT REACHED: save all progress to the handoff file now, write the summary, run scripts/handover.js (sends the handover line), tell the user, and stop. A restart request was recorded.';
+    msg += ' - LIMIT REACHED: save all progress to the handoff file now, write the summary, run scripts/handover.js (sends the handover line), then scripts/close-lead.ps1 (needs the visible successor already running), tell the user, and stop. A restart request was recorded.';
     fs.writeFileSync(path.join(dir, 'restart-request.json'), JSON.stringify({ session_id: sid, tokens, at: new Date().toISOString() }));
   }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name || 'UserPromptSubmit', additionalContext: msg } }));
