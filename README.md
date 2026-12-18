@@ -1,37 +1,55 @@
 # token-guard
 
-Keeps long Claude Code sessions honest about tokens. Plain Node scripts, no installs.
+Keeps long Claude Code sessions honest about tokens and hands work to a visible successor session automatically. Plain Node + PowerShell scripts, no installs, **no environment variables needed**: the defaults are the working method.
 
-## What it does
-1. **Context line** (`scripts/context-hook.js`, hooks UserPromptSubmit + PostToolUse): reads the tail of the session transcript, sums `input_tokens + cache_read_input_tokens + cache_creation_input_tokens` of the latest assistant message and injects e.g. `context: 182k tokens (46% of 400k)` once each at 100k/150k/200k/250k/300k. At 300k the line tells the model to save the handoff and stop, and a `restart-request.json` is written. Any error = silent no-op. Subagent hook calls are ignored. Set `TOKEN_GUARD_WINDOW` to change the 400k used for the percentage.
-2. **Agent watcher** (`scripts/watch-agents.js`): `node scripts/watch-agents.js [dir|file ...]` prints tokens per agent and writes `agents-over-limit.txt` (state dir) when one passes `TOKEN_GUARD_AGENT_LIMIT` (default 300000); exit code 2 = over. No argument = newest session's `~/.claude/projects/*/<session>/subagents/`. The harness `tasks/*.output` files are 0 bytes while agents run, so use the `subagents/agent-<id>.jsonl` transcripts (same `<id>` as the task id). Lead session: run it with Bash or Monitor (e.g. a loop with `sleep 60`), and when it reports OVER, call `TaskStop` with that agent id after the agent saved its handoff.
-3. **Restart helper** (`scripts/restart-headless.ps1`): starts `claude -p "resume winri handoff" --permission-mode auto` in a hidden process, log in the state dir. Guards: lock file, 30 min cooldown, max 3 per day, needs the request file (or `-Manual`). **Off by default.**
+## Install (pick one)
+1. **Marketplace** (any PC): `claude plugin marketplace add ksoru/token-guard` then `claude plugin install token-guard@token-guard` (in a session: `/plugin install token-guard --marketplace ksoru/token-guard`). Private repo = your git credentials must work.
+2. **Folder / junction**: put or link the folder at `~/.claude/skills/token-guard`. (Whether hooks load from there depends on your Claude Code version; if `node scripts/status.js` shows no context lines in a long session, use way 1 or 3.)
+3. **One session**: `claude --plugin-dir <path-to>/token-guard`.
 
-State dir: `$CLAUDE_PLUGIN_DATA`, else `~/.claude/token-guard-state` (override: `TOKEN_GUARD_STATE_DIR`).
+After an update run `/reload-plugins` (you type it; a model cannot).
 
-## Enable
-`claude --plugin-dir <path-to>\token-guard` (or add it as a local plugin). Turn off: start without that flag / disable the plugin.
+## What is automatic after install
+- **Context line** (hooks UserPromptSubmit + PostToolUse, `scripts/context-hook.js`): measures the lead's context from the transcript tail and injects one line at 100/150/200/250/300k. Subagent calls are ignored; any error = silent no-op.
+- **Automatic successor**: when the context passes 200k with agents still running (300k when none run) the hook itself starts `scripts/start-successor.ps1`, detached and silent on errors, once per session and never while one is alive (lock + `successor-session.json` + process). Without a jobs file it writes `<project>/.token-guard/jobs.md` telling the successor to resume the project's `*-handoff.md` (fallback README / `git log`). The lead gets ONE line: "successor started in a new tab...". Guards: lock, 30 min cooldown, 3 per day.
+- **Successor announces itself**: its first action is an `info` line "successor online" in the mailbox.
+- **Close the lead**: `scripts/handover.js <mailbox> <summary>` writes the `handover` line + `lead-stopped.flag`, then runs `close-lead.ps1`: graceful `taskkill`, then (config `force`) a forced taskkill of that single pid. `close-lead.ps1` REFUSES unless the "successor online" line exists AND the recorded successor process is alive with the recorded start time; plus the old checks (handover line + flag, lead pid still `claude.exe` with the recorded start time, not the successor).
+- **Auto trust**: `scripts/trust-folder.js` marks the successor's folder trusted in `~/.claude.json`, only when it equals, is inside or is the parent of the lead's own folder (the user already trusted that one). Otherwise you see the normal trust prompt once. Uses a backup `.claude.json.token-guard.bak` (newest only), re-read before write, temp file + rename, refuses unparsable files, prints only path and true/false.
+- **Method skill** `token-guard-method`: the working rules (one agent per part, checkpoints, 250k agent limit, worktrees, mailbox, sleeping-user rule).
+- **Agent watcher** `node scripts/watch-agents.js [dir|file ...]`: tokens per agent from `subagents/agent-<id>.jsonl`, writes `agents-over-limit.txt` over `agentLimit`, exit 2 = over (stop it with `TaskStop` after it saved).
+- **Status** `node scripts/status.js`: effective config, state files, successor alive?
 
-## Turn on auto-restart
-Set `TOKEN_GUARD_RESTART=1` in the environment of whoever runs the helper, then run `powershell -File scripts\restart-headless.ps1 -WorkDir <your-project-folder>` (the lead session does this after saving the handoff). Optional: `TOKEN_GUARD_PROMPT`, `TOKEN_GUARD_MAX_PER_DAY`. The hook itself never starts anything.
+## Config
+`config.json` in the state dir (`$CLAUDE_PLUGIN_DATA`, else `~/.claude/token-guard-state`, override `TOKEN_GUARD_STATE_DIR`) is created with these defaults on first run:
+
+| key | default | meaning |
+|---|---|---|
+| enabled | true | `false` = everything off |
+| autoStart | true | hook launches the successor |
+| visible | true | Windows Terminal tab (false = hidden `claude -p`) |
+| autoTrust | true | trust the folder as described above |
+| closeLead | true | handover closes the lead |
+| force | true | forced taskkill of the verified lead pid after the graceful one failed |
+| thresholds | [100,150,200,250,300] | context hints (k tokens) |
+| startSuccessorAt / startSuccessorIdleAt | 200 / 300 | k tokens, agents running / not running |
+| agentLimit | 300000 | tokens per agent |
+| promptDefault | "resume handoff" | prompt of `restart-headless.ps1` |
+| sleepRule | true | successor's "user asleep" rule |
+| window | 400000 | window for the % figure |
+
+Env overrides (`0`/`false` = off, `1`/`true` = on): `TOKEN_GUARD_ENABLED`, `_RESTART` (autoStart), `_VISIBLE`, `_AUTOTRUST`, `_CLOSE_LEAD`, `_FORCE`, `_SLEEP_RULE`; numbers `_WINDOW`, `_AGENT_LIMIT`; text `_PROMPT`. **Turn it all off:** `"enabled": false` or `TOKEN_GUARD_ENABLED=0`.
+
+## Platform
+The successor tab, `close-lead.ps1` and the process recording are **Windows only** (Windows Terminal `wt.exe`, falls back to a new PowerShell window; PowerShell + CIM). On other systems the PowerShell parts do not run: no automatic successor and no lead close; the context line, watcher, mailbox, status and skill work. A headless successor needs PowerShell too (`pwsh`/`powershell`); not tested elsewhere.
+
+## Mailbox
+`lead-to-successor.jsonl` / `successor-to-lead.jsonl` in `<project>/.token-guard/mailbox`, one `{ts, from, type, text}` per line, type `info|question|done|handover`. `node scripts/mailbox.js append|read-new|tail <dir> ...` (cursor = byte offset, an unchanged file costs one stat).
+
+## Manual use
+`powershell -File scripts\start-successor.ps1 -WorkDir <project> -JobsFile <jobs.md> [-Mailbox <dir>] [-Headless] [-Resume] [-LeadCwd <dir>]`; `scripts\restart-headless.ps1 [-Manual]` (headless restart after the 300k request).
 
 ## Limits
-- Context size is read from the last assistant message, so it is one turn behind.
-- The 400k window and 300k limits are your numbers, not read from the model.
-- `--permission-mode auto` assumes the headless run may be classified/denied like any auto session; use `acceptEdits` by editing the script if you prefer.
+- Context size comes from the last assistant message (one turn behind); the window is your number, not read from the model.
+- Successor uses `--permission-mode auto`; edit `successor-tab.ps1` for another mode.
+- The advisor model is a user setting (`advisorModel`); a plugin cannot set it.
 - Tests: `node test/run-tests.js`.
-
-## Successor sessions
-When the lead is busy waiting for subagents and its context is large (the 200k hint says so), do not wait: start the successor early, give it the new jobs, and let both talk through a mailbox. When the lead's agents are done, the lead saves everything, runs the handover and close-lead; the visible successor carries on alone.
-
-- **Start**: `TOKEN_GUARD_RESTART=1` then `powershell -File scripts\start-successor.ps1 -WorkDir <project> -JobsFile <jobs.md> [-Mailbox <dir>] [-Headless] [-Resume]` (default mailbox `<WorkDir>\.token-guard\mailbox`). Same guards as the restart helper (lock `successor.lock`, 30 min cooldown, max 3 per day). It writes the full instructions to `<mailbox>\successor-prompt.md`.
-  - **Default = visible**: a new tab of the current Windows Terminal window (`wt.exe -w 0 new-tab`), running the normal interactive `claude --permission-mode auto "<one-line prompt>"` through `successor-tab.ps1`. No `wt.exe` = a new PowerShell window. `-Headless` = the old hidden `claude -p` with a log in the state dir. `-Resume` = a replacement successor: the prompt tells it to read the mailbox, the handoff, `git status` and `git log` first and continue where the previous one stopped.
-- **Close the lead**: the SessionStart hook (`record-session.js`) records the claude process of each session (pid, image name, start time, session id) in `lead-session.json` (`successor-session.json` for the tab started by the helper). After the handover run `powershell -File scripts\close-lead.ps1 -Mailbox <dir>` (or `node scripts/handover.js <dir> <summary> --close`). It needs `TOKEN_GUARD_CLOSE_LEAD=1`, a `handover` line plus `lead-stopped.flag`, and the pid must still be `claude.exe` with the recorded start time (never kill by pid alone). It runs `taskkill /PID` without /F and without /T and waits 10 s; a console process often ignores that, so it forces (that single pid) only with `TOKEN_GUARD_FORCE=1`. It never touches the successor, other claude processes or the terminal window. The lead's tab closes by itself if its shell was started by wt with closeOnExit; otherwise the tab stays and shows the finished prompt.
-- **Env switches** (all off by default): `TOKEN_GUARD_RESTART=1` allows starting a successor/restart; `TOKEN_GUARD_CLOSE_LEAD=1` allows close-lead; `TOKEN_GUARD_FORCE=1` allows forcing it.
-- **Mailbox**: two append-only files, `lead-to-successor.jsonl` and `successor-to-lead.jsonl`, one JSON object per line `{ts, from, type, text}`, type `info|question|done|handover`. At the start of every work step each side runs `node scripts/mailbox.js read-new <mailbox> <lead|successor>` (cursor file = byte offset, an unchanged file costs one stat) and writes a line with `append` when it finishes a job or needs a decision. `tail` shows the last lines of both files.
-- **No file conflicts**: two sessions never edit the same files. The lead keeps `main` for jobs it already owns; the successor works on `git switch -c successor/<topic>`; only the lead merges to main, after a `done` line. The handoff file is edited by one session at a time (the successor owns it after the `handover` line).
-- **Handover**: when its agents are done the lead writes a summary file and runs `node scripts/handover.js <mailbox> <summary-file>`. That appends a `handover` line (text = the summary path) and writes `lead-stopped.flag`. The successor treats the flag as "the lead is gone, I own everything" (it may then merge its own branch).
-- At 200k the hook says: start the visible successor early, hand over, then close-lead. At 300k: save the handoff, run the handover, close-lead, stop.
-
-## Advisor
-The advisor model is a user setting: `"advisorModel": "opus"` in settings.json, or `claude --advisor opus` at start. A plugin cannot set it (no documented way), so token-guard does not.

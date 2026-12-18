@@ -1,13 +1,13 @@
 // Usage: node watch-agents.js [dir-or-file ...]
 // Sums the latest context usage (input + cache read + cache creation) per agent
 // transcript, prints a table, and writes agents-over-limit.txt (in the state dir)
-// when any agent exceeds TOKEN_GUARD_AGENT_LIMIT (default 300000). Exit code 2 = over.
+// when any agent exceeds config agentLimit (default 300000). Exit code 2 = over.
 // Default dir: the newest session's subagents folder under ~/.claude/projects.
 // Note: the harness *.output task files are often 0 bytes while running, so the
 // reliable source is projects/<proj>/<session>/subagents/agent-<id>.jsonl (same <id>).
 const fs = require('fs'), path = require('path'), os = require('os');
 const { latestContext, stateDir } = require('./lib.js');
-const limit = Number(process.env.TOKEN_GUARD_AGENT_LIMIT) || 300000;
+const limit = require('./lib.js').config().agentLimit; // config agentLimit (env TOKEN_GUARD_AGENT_LIMIT overrides)
 
 function newestSubagentsDir() {
   const root = path.join(os.homedir(), '.claude', 'projects');

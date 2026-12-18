@@ -1,1 +1,1 @@
-{ "name": "token-guard", "version": "0.1.0", "description": "Shows the lead session its context size, flags subagents over 300k tokens, and offers a guarded headless restart." }
+{ "name": "token-guard", "version": "0.2.0", "description": "Long-session helper: context hints, automatic visible successor session, mailbox, handover, guarded lead close, agent token watcher and a method skill." }

@@ -1,0 +1,8 @@
+{
+  "name": "token-guard",
+  "description": "token-guard: context counter, agent watcher and successor sessions for long Claude Code jobs",
+  "owner": { "name": "ksoru" },
+  "plugins": [
+    { "name": "token-guard", "source": "./", "description": "Context hints, automatic visible successor session, mailbox, handover and lead close for long sessions." }
+  ]
+}
