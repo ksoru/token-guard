@@ -15,7 +15,7 @@ const LEVELS = [
 ]
 
 // How long the user can stop the automatic /clear.
-const COUNTDOWN = 3
+const COUNTDOWN = 15
 
 // What happens once the handoff is saved: `continue` = /clear, then go on from the handoff; `ask` = stop and ask the user.
 type Mode = 'continue' | 'ask'

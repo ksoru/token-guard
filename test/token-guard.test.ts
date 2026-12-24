@@ -210,8 +210,7 @@ test('continue: saved, cleared, and the next conversation starts from the file',
   expect(s.calls.length).toBe(1)
   await $.turn.complete(complete(SAVED_LINE))
   await s.clock.advance(0)
-  await s.clock.advance(1000)
-  await s.clock.advance(1000)
+  for (let i = 0; i < 14; i++) await s.clock.advance(1000)
   await s.clock.advance(900)
   expect(s.calls.length).toBe(1) // the countdown is still running
   await s.clock.advance(100)
@@ -277,7 +276,7 @@ test('the countdown: the button, a message or a /clear of the user stops it, a t
     s.calls.length = 0
   }
   const rest = async () => {
-    for (let i = 0; i < 4; i++) await s.clock.advance(1000)
+    for (let i = 0; i < 15; i++) await s.clock.advance(1000)
     return s.calls.filter(c => c === '/clear').length
   }
 
