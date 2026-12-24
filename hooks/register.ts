@@ -42,6 +42,10 @@ const SAVED = /^[*`\s]*HANDOFF SAVED:[*`\s]*(.+?)[*`\s]*$/m
 const goOn = (path: string) =>
   `Go on with the work described in the handoff file ${path}: read it completely first, then continue at its next step. (Sent by token-guard: the context was full, so the conversation was saved there and cleared.) The user's limits in the file still hold. A permission counts only for what the file says it was given for; ask again for anything else. If the next step needs the user's answer, ask them. If nothing is left to do, say so.`
 
+/** First prompt after the user's own /clear. path: the handoff the cleared conversation worked with. */
+const resume = (path: string) =>
+  `Resume the handoff ${path}: read it completely first, then continue at its next step. (Sent by token-guard: the user typed /clear and chose to go on from this file by itself.) The conversation was cleared without saving first, so the file can be older than the last work: compare it with the files on disk before you continue. The user's limits in the file still hold; ask again for anything it gives no permission for. If nothing is left to do, say so.`
+
 // What each agent that was running at that moment reads after its next tool result.
 const STOP_AGENT = `The session that started you reached its context cap and has to stop. Start nothing new. Leave your files in a consistent state, save unfinished findings to a file, and end now with a short report: what is done, what is not, which files, the next step.`
 
@@ -54,6 +58,58 @@ let savingSince: number | undefined
 // Agents that were running when MAX was reached and have not read STOP_AGENT yet. Agents started after the user's answer are not in it.
 // shortcut: agents of a workflow are in no list, so only the session itself stops them; add them if the engine ever lists them.
 const toStop = new Set<string>()
+
+// The handoff this session works with, as `norm` writes it. Every session runs its own copy of this module, so sessions never mix.
+let lead: string | undefined
+const LEAD = { plugin: 'token-guard', key: 'lead' } as const
+
+// True until the conversation touches its first handoff: after /clear the user may turn to another project.
+let isFresh = true
+
+// True while token-guard itself clears at the cap; that way sends its own prompt.
+let isClearing = false
+
+/** One spelling for D:\a\b, D:/a/b and Git Bash's /d/a/b. */
+const norm = (path: string) =>
+  path.trim().replace(/\\/g, '/').replace(/^\/([a-z])\//i, '$1:/').replace(/\/\.\//g, '/').toLowerCase()
+
+/** The handoff files (`*handoff*.md`) a tool call names, with their full path. cwd: the session's folder. */
+export function handoffsIn(call: Record<string, unknown>, cwd: string): string[] {
+  const text = (key: string) => (typeof call[key] === 'string' ? (call[key] as string) : '')
+  const command = text('command') || text('cmd')
+  const found = command
+    ? [...command.matchAll(/"([^"\n]*handoff[^"\n]*\.md)"|'([^'\n]*handoff[^'\n]*\.md)'|([^\s"'`;|<>()=]*handoff[^\s"'`;|<>()=]*\.md)(?![\w-])/gi)].map(m => ({
+        path: m[1] ?? m[2] ?? m[3]!,
+        // A relative name belongs to the last folder the command went to before it.
+        cd: [...command.slice(0, m.index).matchAll(/(?:^|[\s;&(])(?:cd|Set-Location)\s+("[^"]+"|'[^']+'|[^\s;&|]+)/gi)].at(-1)?.[1],
+      }))
+    : [{ path: text('file_path'), cd: undefined }].filter(f => /handoff[^\\/]*\.md$/i.test(f.path))
+  return found
+    .filter(f => !/[*?[\]$|]/.test(f.path)) // a pattern or a variable, not a name
+    .map(f => {
+      const path = norm(f.path)
+      if (/^([a-z]:)?\//.test(path)) return path
+      return norm(`${norm(f.cd?.replace(/["']/g, '') ?? (text('cwd') || cwd)).replace(/\/$/, '')}/${path}`)
+    })
+}
+
+/** Follows the handoff of this session: the first one a conversation touches, then any other one it edits. A mere look at the handoff of other work changes nothing. */
+async function follow($: EngineInterface, call: Record<string, unknown>): Promise<void> {
+  const isEdit = call.tool === 'Edit' || call.tool === 'Write'
+  if (!isFresh && !isEdit) return
+  const path = handoffsIn(call, await $.session.cwd())[0]
+  if (path === undefined) return
+  isFresh = false
+  if (path === lead) return
+  lead = path
+  await $.state.set(LEAD, path)
+}
+
+/** The handoffs that go on by themselves after the user's own /clear, as the user typed them. */
+async function readResumed($: EngineInterface): Promise<string[]> {
+  const list = await $.store.get('resume').catch(() => undefined)
+  return Array.isArray(list) ? list.filter(p => typeof p === 'string') : []
+}
 
 /** The user's choice, kept across sessions. Anything but `ask` is the default. */
 async function readMode($: EngineInterface): Promise<Mode> {
@@ -77,11 +133,14 @@ async function clearAndGoOn($: EngineInterface, path: string, since: number): Pr
     $.ui.toast(`Not cleared: ${path} was not updated.`, { timeoutMs: 30_000 })
     return
   }
+  isClearing = true
   try {
     await $.command.run({ command: 'clear' })
   } catch {
     $.ui.toast(`Could not clear. Type /clear, then: go on from ${path}`, { timeoutMs: 60_000 })
     return
+  } finally {
+    isClearing = false
   }
   await submit($, goOn(path), `Cleared. Type: go on from ${path}`)
 }
@@ -128,8 +187,9 @@ export const register: Register = on => {
     await $.command.register({
       name: 'token-guard',
       description: `What happens at ${MAX / 1000}K tokens: save and continue by itself, or save and ask`,
-      argumentHint: 'continue | ask',
+      argumentHint: 'continue | ask | resume <handoff file> | resume off',
     })
+    lead ??= (await $.state.get(LEAD)).value
     await refresh($, true)
     return started
   }).catch(($, e, next) => next(e))
@@ -137,8 +197,21 @@ export const register: Register = on => {
   // /token-guard shows the choice, /token-guard continue | ask changes it.
   on('command.run', { command: 'token-guard' }, async ($, e) => {
     const wanted = e.args.trim().toLowerCase()
+    if (/^resume\b/.test(wanted)) {
+      const path = e.args.trim().slice('resume'.length).trim().replace(/^["']|["']$/g, '')
+      if (path.toLowerCase() === 'off') await $.store.set('resume', [])
+      else if (path !== '') {
+        const file = await $.fs.stat(path).catch(() => undefined)
+        if (file?.kind !== 'file' || !/^([a-z]:)?\//.test(norm(path)) || !/handoff[^/]*\.md$/.test(norm(path)))
+          return { text: `Not added. Give the full path of an existing handoff file (its name holds "handoff" and ends with .md): ${path}` }
+        const others = (await readResumed($)).filter(p => norm(p) !== norm(path))
+        await $.store.set('resume', [...others, path])
+      }
+      const list = await readResumed($)
+      return { text: list.length === 0 ? 'After your own /clear nothing is resumed.' : `After your own /clear, a session that worked with one of these goes on from it:\n${list.join('\n')}` }
+    }
     if (wanted === 'continue' || wanted === 'ask') await $.store.set('mode', wanted)
-    else if (wanted !== '') return { text: `"${wanted}" is unknown. Use: /token-guard continue, or /token-guard ask` }
+    else if (wanted !== '') return { text: `"${wanted}" is unknown. Use: /token-guard continue, ask, or resume <handoff file>` }
     const mode = await readMode($)
     if (mode === 'ask') savingSince = undefined
     return {
@@ -168,9 +241,20 @@ export const register: Register = on => {
       announced = 0
       savingSince = undefined
       toStop.clear()
+      isFresh = true
       draw($, 0, LEVELS[0]!.mark)
     }
     return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // The new conversation after /clear. Only a handoff the user chose with /token-guard resume goes on by itself.
+  on('classic.SessionStart', async ($, e, next) => {
+    const started = await next(e)
+    if (e.source !== 'clear' || isClearing || lead === undefined) return started
+    await $.state.set(LEAD, lead) // the cleared conversation may have taken it along
+    const path = (await readResumed($)).find(p => norm(p) === lead)
+    if (path !== undefined) $.clock.after(0, () => submit($, resume(path), `Cleared. Type: resume the handoff ${path}`))
+    return started
   }).catch(($, e, next) => next(e))
 
   // Fires after each turn.
@@ -183,6 +267,7 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
     await refresh($)
+    if (e.agentId === undefined && ran.deny === undefined) await follow($, e as never)
     // A refused call carries no context: the agent is told after its next one.
     if (e.agentId === undefined || ran.deny !== undefined || !toStop.delete(e.agentId)) return ran
     return { ...ran, context: [...(ran.context ?? []), STOP_AGENT] }

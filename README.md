@@ -25,7 +25,23 @@ The longer a session gets, the more every request costs and the easier details g
 | `/token-guard ask` | save, stop and ask you: a new session from the handoff, `/compact`, or go on here |
 | `/token-guard` | shows which one is on |
 
-The choice is kept for all sessions. The cleared conversation is not lost: `/resume` lists it.
+The choice is kept for all sessions.
+
+## Go on after your own `/clear`
+
+Tell token-guard once which handoff files should go on by themselves:
+
+```
+/token-guard resume D:\work\my-app\my-app-handoff.md
+```
+
+From then on, when you type `/clear` in a session that worked with that file, the fresh conversation starts with it at once. Without this command nothing happens after your own `/clear`; `/token-guard resume` shows the list and `/token-guard resume off` empties it.
+
+**Several projects at the same time do not mix.** Each session remembers its own handoff: the first `*handoff*.md` a conversation opens, or the last one it edits. Only looking at the handoff of another project, or an agent doing so, changes nothing. Esc stops a start you did not want.
+
+Your own `/clear` does not save anything first, so the session is told that the file can be older than the last work and to compare it with the files on disk.
+
+The cleared conversation is not lost: `/resume` lists it.
 
 It is a request the model follows, not a forced stop. Esc still stops everything at once, and then nothing is cleared.
 
@@ -48,7 +64,7 @@ It needs a Claude Code version that supports hooks modules (written and tested o
 - **A session reopened above 350K** gets the stop message at its first tool call, not on opening.
 - **Agents of a workflow** are not told directly; the session is asked to stop them.
 - **Going on by itself keeps using tokens** without you. Your permission settings still apply to every step.
-- It never blocks a tool and sends nothing over the network. Of your files it looks only at the date and size of the handoff, before clearing.
+- It never blocks a tool and sends nothing over the network. Of your files it looks only at the date and size of a handoff; from tool calls it takes only the names of handoff files.
 
 ## Change the limits
 

@@ -1,9 +1,11 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { handoffsIn } from '../hooks/register'
 
 // Runs one session through a list of context sizes, one tool call each, and checks HUD and warnings.
 test('HUD follows the context and each limit warns once', async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
+  on('session.cwd', () => ({ value: 'C:\\Users\\me' }))
   let tokens: number | undefined
   let hud: string | undefined
   const warnings: string[] = []
@@ -58,6 +60,7 @@ test('HUD follows the context and each limit warns once', async ($, on) => {
 test('running agents are told to save and stop', async ($, on) => {
   mock.clock(on)
   mock.store(on)
+  on('session.cwd', () => ({ value: 'C:\\Users\\me' }))
   let tokens = 100_000
   on('session.usage', () => ({
     value: { startedAt: 0, context: { tokens, window: 1_000_000 }, rateLimits: [] },
@@ -83,6 +86,7 @@ test('running agents are told to save and stop', async ($, on) => {
 test('a resumed session above the cap is told at its first tool call', async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
+  on('session.cwd', () => ({ value: 'C:\\Users\\me' }))
   let told = 0
   on('session.usage', () => ({
     value: { startedAt: 0, context: { tokens: 450_000, window: 1_000_000 }, rateLimits: [] },
@@ -109,6 +113,7 @@ test('a resumed session above the cap is told at its first tool call', async ($,
 test('a tool call survives a failing usage reading', async ($, on) => {
   mock.clock(on)
   mock.store(on)
+  on('session.cwd', () => ({ value: 'C:\\Users\\me' }))
   let runs = 0
   on('session.usage', () => {
     throw new Error('no reading')
@@ -133,6 +138,7 @@ function session(on: Parameters<Parameters<typeof test>[1]>[1]) {
     file: { kind: 'file', size: 10, mtimeMs: Number.MAX_SAFE_INTEGER },
   }
   mock.store(on)
+  on('session.cwd', () => ({ value: 'C:\\Users\\me' }))
   on('session.usage', () => ({
     value: { startedAt: 0, context: { tokens: s.tokens, window: 1_000_000 }, rateLimits: [] },
   }))
@@ -157,6 +163,7 @@ function session(on: Parameters<Parameters<typeof test>[1]>[1]) {
   on('tool.call', () => ({ result: {} }))
   on('turn.complete', (_, e) => ({ text: e.answer }) as never)
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  on('classic.SessionStart', () => ({}))
   return s
 }
 const SAVED_LINE = 'All saved.\nHANDOFF SAVED: C:\\my work\\app-handoff.md'
@@ -255,4 +262,55 @@ test('/token-guard ask: the session asks and nothing is cleared', async ($, on) 
   await s.clock.advance(0)
   expect(s.calls.length).toBe(1)
   expect(await command('continue')).toMatch(/go on by itself\. To be asked/)
+})
+
+test('the handoff a tool call names, in every spelling', () => {
+  const at = (call: object) => handoffsIn(call as never, 'D:\\Dev\\app').join(' ')
+  expect(at({ file_path: 'D:\\Dev\\winri-lead\\winri-handoff.md' })).toBe('d:/dev/winri-lead/winri-handoff.md')
+  expect(at({ file_path: 'D:\\Dev\\notes.md' })).toBe('')
+  expect(at({ command: 'cd /d/Dev/winri-lead && git status; cat winri-handoff.md' })).toBe('d:/dev/winri-lead/winri-handoff.md')
+  expect(at({ command: 'cat /d/Dev/ai_studio/handoff.md | head' })).toBe('d:/dev/ai_studio/handoff.md')
+  expect(at({ command: 'Get-Content "D:\\My Work\\a-handoff.md"' })).toBe('d:/my work/a-handoff.md')
+  expect(at({ command: 'cat ./app-handoff.md' })).toBe('d:/dev/app/app-handoff.md')
+  expect(at({ cmd: 'cat x-handoff.md', cwd: 'F:/x' })).toBe('f:/x/x-handoff.md')
+  expect(at({ command: 'ls *handoff*.md $S/handoff.md' })).toBe('')
+})
+
+test('after /clear each session goes on with its own handoff, and only a chosen one', async ($, on) => {
+  const s = session(on)
+  const WINRI = 'D:\\Dev\\winri-lead\\winri-handoff.md'
+  const STUDIO = 'D:\\Dev\\ai_studio\\ai-studio-handoff.md'
+  const touch = (tool: string, file_path: string, more: object = {}) => $.tool.call({ tool, file_path, ...more } as never)
+  const clear = async () => {
+    s.calls.length = 0
+    await $.session.end(end('clear'))
+    await $.classic.SessionStart({ source: 'clear' } as never)
+    await s.clock.advance(0)
+    return s.calls.join('\n')
+  }
+  const command = async (args: string) => (await $.command.run({ command: 'token-guard', args } as never)).text
+
+  await touch('Read', WINRI)
+  expect(await clear()).toBe('') // not chosen yet
+  expect(await command(`resume ${WINRI}`)).toMatch(/winri-handoff/)
+
+  await touch('Read', WINRI)
+  await touch('Read', STUDIO) // a look at the other project
+  await touch('Edit', STUDIO, { agentId: 'a1' }) // an agent's work
+  expect(await clear()).toMatch(/^Resume the handoff D:\\Dev\\winri-lead\\winri-handoff\.md:/)
+  expect(await clear()).toMatch(/winri-handoff/) // cleared twice in a row
+
+  await touch('Read', STUDIO) // the user turned to the other project, which is not chosen
+  expect(await clear()).toBe('')
+  await touch('Read', STUDIO)
+  await command(`resume "${STUDIO}"`)
+  expect(await clear()).toMatch(/ai-studio-handoff/)
+  await touch('Edit', WINRI) // edits show what the session works on
+  expect(await clear()).toMatch(/winri-handoff/)
+
+  await $.classic.SessionStart({ source: 'compact' } as never)
+  await s.clock.advance(0)
+  expect(s.calls.length).toBe(1)
+  await command('resume off')
+  expect(await clear()).toBe('')
 })
