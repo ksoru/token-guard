@@ -27,18 +27,18 @@ test('HUD follows the context and each limit warns once', async ($, on) => {
   on('tool.call', () => ({ result: {} }))
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect(hud).toBe('🟢 0/320K')
+  expect(hud).toBe('🟢 0/350K')
 
   // [tokens, HUD, all warnings so far]
   const steps: [number | undefined, string, string][] = [
-    [142_300, '🟢 142K/320K', ''],
-    [199_999, '🟢 199K/320K', ''],
-    [200_000, '🟡 200K/320K', '200K'],
-    [250_000, '🟡 250K/320K', '200K'],
-    [300_000, '🟠 300K/320K', '200K 300K'],
-    [325_000, '🔴 325K/320K', '200K 300K 320K'],
-    [undefined, '🟢 0/320K', '200K 300K 320K'], // after /compact or /clear
-    [310_000, '🟠 310K/320K', '200K 300K 320K 300K'], // a jump shows only the highest level
+    [142_300, '🟢 142K/350K', ''],
+    [199_999, '🟢 199K/350K', ''],
+    [200_000, '🟡 200K/350K', '200K'],
+    [250_000, '🟡 250K/350K', '200K'],
+    [300_000, '🟠 300K/350K', '200K 300K'],
+    [355_000, '🔴 355K/350K', '200K 300K 350K'],
+    [undefined, '🟢 0/350K', '200K 300K 350K'], // after /compact or /clear
+    [310_000, '🟠 310K/350K', '200K 300K 350K 300K'], // a jump shows only the highest level
   ]
   for (const [now, text, warned] of steps) {
     tokens = now
@@ -46,7 +46,7 @@ test('HUD follows the context and each limit warns once', async ($, on) => {
     await clock.advance(0)
     expect(hud).toBe(text)
     expect(warnings.join(' ')).toBe(warned)
-    expect(told.length).toBe(warned.includes('320K') ? 1 : 0) // only the cap speaks to the session, once
+    expect(told.length).toBe(warned.includes('350K') ? 1 : 0) // only the cap speaks to the session, once
   }
   expect(told[0]).toMatch(/already works with/)
   expect(told[0]).toMatch(/Only when there is none, create `<project>-handoff.md`/)
@@ -68,7 +68,7 @@ test('running agents are told to save and stop', async ($, on) => {
     (await $.tool.call({ tool: 'Bash', command: 'ls', agentId } as never)).context?.length
 
   expect(await call('a1')).toBe(1)
-  tokens = 320_000
+  tokens = 350_000
   expect(await call()).toBe(1)
   expect(await call('a1')).toBe(2)
   expect(await call('a1')).toBe(1)

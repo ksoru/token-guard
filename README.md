@@ -2,11 +2,11 @@
 <h1 align="center">token-guard</h1>
 <p align="center">See how full your Claude Code session is, and never lose work to a full context.</p>
 
-The longer a session gets, the more every request costs and the easier details get lost. token-guard keeps a small counter under your prompt, warns you in steps, and at 320K tokens has the session **stop, save everything to a handoff file and ask you what to do**.
+The longer a session gets, the more every request costs and the easier details get lost. token-guard keeps a small counter under your prompt, warns you in steps, and at 350K tokens has the session **stop, save everything to a handoff file and ask you what to do**.
 
-![The four levels: green below 200K, yellow at 200K, orange at 300K, red at 320K](assets/levels.png)
+![The four levels: green below 200K, yellow at 200K, orange at 300K, red at 350K](assets/levels.png)
 
-## What happens at 320K
+## What happens at 350K
 
 ![Example: the session is told to stop, writes my-app-handoff.md and asks how to continue](assets/cap.png)
 
@@ -34,8 +34,8 @@ It needs a Claude Code version that supports hooks modules (written and tested o
 - **The number** is the main conversation's context, as Claude Code itself counts it. Subagents are not included.
 - **It is refreshed** after every tool call and every turn.
 - **Each level warns once.** After `/compact` or `/clear` the counter falls and the levels can warn again.
-- **Why 320K?** With a 1M context, Claude Code compacted by itself at about 367K tokens in our sessions. The cap has to come first and leave room for saving. If yours compacts earlier, set `MAX` lower; it is the first value in `hooks/register.ts`.
-- **A session reopened above 320K** gets the stop message at its first tool call, not on opening.
+- **Why 350K?** With a 1M context, Claude Code compacted by itself at about 367K tokens in our sessions. The cap has to come first and leave room for saving. If yours compacts earlier, set `MAX` lower; it is the first value in `hooks/register.ts`.
+- **A session reopened above 350K** gets the stop message at its first tool call, not on opening.
 - **Agents of a workflow** are not told directly; the session is asked to stop them.
 - It never blocks a tool, reads no files and sends nothing over the network.
 
