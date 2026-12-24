@@ -1,8 +1,8 @@
 {
   "name": "token-guard",
-  "description": "token-guard: context counter, agent watcher and successor sessions for long Claude Code jobs",
+  "description": "token-guard: the context of a Claude Code session in the HUD, with warnings",
   "owner": { "name": "ksoru" },
   "plugins": [
-    { "name": "token-guard", "source": "./", "description": "Context hints, automatic visible successor session, mailbox, handover and lead close for long sessions." }
+    { "name": "token-guard", "source": "./", "description": "Shows used/400K under the prompt, warns at 200K and 300K, and at 400K has the session stop, save its handoff and ask." }
   ]
 }

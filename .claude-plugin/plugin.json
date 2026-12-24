@@ -1,1 +1,1 @@
-{ "name": "token-guard", "version": "0.2.0", "description": "Long-session helper: context hints, automatic visible successor session, mailbox, handover, guarded lead close, agent token watcher and a method skill." }
+{ "name": "token-guard", "version": "1.0.0", "description": "Shows the context of this session as used/400K under the prompt, warns at 200K and 300K, and at 400K has the session stop, save its handoff and ask." }
