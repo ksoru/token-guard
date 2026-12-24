@@ -137,6 +137,7 @@ function session(on: Parameters<Parameters<typeof test>[1]>[1]) {
     hud: '',
     toasts: [] as string[],
     calls: [] as string[],
+    refusals: 0, // how often the engine refuses a prompt before it takes one
     file: { kind: 'file', size: 10, mtimeMs: Number.MAX_SAFE_INTEGER },
   }
   mock.store(on)
@@ -153,6 +154,7 @@ function session(on: Parameters<Parameters<typeof test>[1]>[1]) {
     return { value: undefined }
   })
   on('prompt.submit', (_, e) => {
+    if (s.refusals-- > 0) throw new Error('inside a tool call')
     s.calls.push(e.text)
     return { text: e.text }
   })
@@ -208,11 +210,98 @@ test('continue: saved, cleared, and the next conversation starts from the file',
   expect(s.calls.length).toBe(1)
   await $.turn.complete(complete(SAVED_LINE))
   await s.clock.advance(0)
+  await s.clock.advance(1000)
+  await s.clock.advance(1000)
+  await s.clock.advance(900)
+  expect(s.calls.length).toBe(1) // the countdown is still running
+  await s.clock.advance(100)
   expect(s.calls[1]).toBe('/clear')
   expect(s.calls[2]).toMatch(/handoff file C:\\my work\\app-handoff\.md:/)
   await $.turn.complete(complete(SAVED_LINE)) // only once
   await s.clock.advance(0)
   expect(s.calls.length).toBe(3)
+})
+
+test('a refused prompt is sent again, and the user is told when none arrives', async ($, on) => {
+  const s = session(on)
+  const reach = async (refusals: number) => {
+    s.calls.length = 0
+    s.tokens = 0
+    await $.tool.call({ tool: 'Bash', command: 'ls' })
+    s.refusals = refusals
+    s.tokens = 350_000
+    await $.tool.call({ tool: 'Bash', command: 'ls' })
+  }
+  const wait = async (tries: number) => {
+    for (let i = 0; i < tries; i++) await s.clock.advance(500)
+  }
+  await reach(3)
+  await wait(5)
+  expect(s.calls.length).toBe(1)
+  expect(s.toasts.join()).not.toMatch(/could not be told/)
+  await reach(20)
+  await wait(5)
+  await $.session.end(end('clear')) // a prompt still waiting must not reach the next conversation
+  await wait(30)
+  expect(s.calls.length).toBe(0)
+  expect(s.toasts.join()).not.toMatch(/could not be told/)
+  await reach(9999)
+  await wait(1201)
+  expect(s.calls.length).toBe(0)
+  expect(s.toasts.at(-1)).toMatch(/could not be told/)
+})
+
+test('the countdown: the button, a message or a /clear of the user stops it, a task notification does not', async ($, on) => {
+  const s = session(on)
+  const logs: string[] = []
+  on('ui.log', (_, e) => {
+    logs.push(e.text)
+    return { value: undefined }
+  })
+  const BAND = {
+    plugin: 'token-guard',
+    surface: 'terminal',
+    component: 'AbovePrompt',
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 9 }, view: {} },
+  } as never
+  /** Reaches the cap, saves, and stands one second into the countdown. */
+  const count = async () => {
+    s.tokens = 0
+    await $.tool.call({ tool: 'Bash', command: 'ls' })
+    s.tokens = 350_000
+    await $.tool.call({ tool: 'Bash', command: 'ls' })
+    await s.clock.advance(0)
+    await $.turn.complete(complete(SAVED_LINE))
+    await s.clock.advance(0)
+    await s.clock.advance(1000)
+    s.calls.length = 0
+  }
+  const rest = async () => {
+    for (let i = 0; i < 4; i++) await s.clock.advance(1000)
+    return s.calls.filter(c => c === '/clear').length
+  }
+
+  await count()
+  const ui = await $.ui.mount(BAND)
+  await ui.press({ key: 'stop' })
+  expect(await ui.find({ type: 'Button' })).toBeUndefined()
+  await ui.unmount()
+  expect(await rest()).toBe(0)
+  expect(logs.join()).toMatch(/go on from C:\\my work\\app-handoff\.md$/)
+
+  await count()
+  await $.prompt.submit({ text: 'wait', origin: { kind: 'composer' } } as never)
+  expect(await rest()).toBe(0)
+
+  await count()
+  await $.session.end(end('clear'))
+  expect(await rest()).toBe(0)
+  expect(logs.length).toBe(3)
+
+  await count()
+  await $.prompt.submit({ text: 'done', origin: { kind: 'task-notification' } } as never)
+  expect(await rest()).toBe(1)
+  expect(logs.length).toBe(3)
 })
 
 test('continue: nothing is cleared without a freshly saved file', async ($, on) => {

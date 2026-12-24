@@ -15,7 +15,7 @@ The longer a session gets, the more every request costs and the easier details g
 3. **Everything goes into your handoff file**: what is done, what is half done and where, what each agent finished, open questions, the exact next step.
    - **You already use one?** The session updates the handoff it is working with, in its own structure. With several in the project it takes the one of the current work and leaves the others alone.
    - **You have none?** It creates a short `<project>-handoff.md` with the latest work: what you asked for, what was done last, changed files, what is unfinished, the next step.
-4. **The conversation is cleared and goes on**: token-guard runs `/clear` and starts the fresh conversation with the handoff file. Nothing is cleared when the file was not really updated, when the session says it could not save everything, or when you interrupt the saving.
+4. **The conversation is cleared and goes on**: token-guard runs `/clear` and starts the fresh conversation with the handoff file. Before that it counts down **3 seconds** above the prompt: click **Stop**, or press `1` with an empty prompt, and nothing is cleared. You can then quit and start a new session yourself; the path of the handoff stays in the transcript. Sending a message during the countdown stops it too. Nothing is cleared when the file was not really updated, when the session says it could not save everything, or when you interrupt the saving.
 
 ## Go on by itself, or ask
 
@@ -60,7 +60,7 @@ It needs a Claude Code version that supports hooks modules (written and tested o
 - **The number** is the main conversation's context, as Claude Code itself counts it. Subagents are not included.
 - **It is refreshed** after every tool call and every turn, and goes to 0 at once on `/clear`.
 - **Each level warns once.** After `/compact` or `/clear` the levels can warn again.
-- **Why 350K?** With a 1M context, Claude Code compacted by itself at about 367K tokens in our sessions. The cap has to come first and leave room for saving. If yours compacts earlier, set `MAX` lower; it is the first value in `hooks/register.ts`.
+- **Why 350K?** With a 1M context, Claude Code compacted by itself at about 367K tokens in our sessions. The cap has to come first and leave room for saving. If yours compacts earlier, set `MAX` lower; it is the first value in `hooks/register.tsx`.
 - **A session reopened above 350K** gets the stop message at its first tool call, not on opening.
 - **Agents of a workflow** are not told directly; the session is asked to stop them.
 - **Going on by itself keeps using tokens** without you. Your permission settings still apply to every step.
@@ -68,7 +68,7 @@ It needs a Claude Code version that supports hooks modules (written and tested o
 
 ## Change the limits
 
-Edit `MAX` and `LEVELS` at the top of [`hooks/register.ts`](hooks/register.ts). The messages are there too.
+Edit `MAX` and `LEVELS` at the top of [`hooks/register.tsx`](hooks/register.tsx). The messages are there too.
 
 ## Test
 

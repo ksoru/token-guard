@@ -1,3 +1,4 @@
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 // The most tokens a session should reach. It is the user's own limit, not the model's window.
@@ -12,6 +13,9 @@ const LEVELS = [
   { from: 300_000, mark: '🟠', text: 'Context at 300K: finish this step, save the handoff, then stop.', seconds: 15 },
   { from: MAX, mark: '🔴', text: 'Context at 350K: the session saves its handoff now.', seconds: 30 },
 ]
+
+// How long the user can stop the automatic /clear.
+const COUNTDOWN = 3
 
 // What happens once the handoff is saved: `continue` = /clear, then go on from the handoff; `ask` = stop and ask the user.
 type Mode = 'continue' | 'ask'
@@ -69,6 +73,15 @@ let isFresh = true
 // True while token-guard itself clears at the cap; that way sends its own prompt.
 let isClearing = false
 
+// The handoff the countdown before the automatic /clear is for; undefined = none is running, or the user stopped it.
+let waitingFor: string | undefined
+
+// Counts the /clear of this session: a prompt meant for the conversation before must not reach the next one.
+let conversation = 0
+
+// What the band above the prompt draws.
+const secondsLeft = atom({ plugin: 'token-guard', key: 'secondsLeft' } as const, null)
+
 /** One spelling for D:\a\b, D:/a/b and Git Bash's /d/a/b. */
 const norm = (path: string) =>
   path.trim().replace(/\\/g, '/').replace(/^\/([a-z])\//i, '$1:/').replace(/\/\.\//g, '/').toLowerCase()
@@ -116,10 +129,45 @@ async function readMode($: EngineInterface): Promise<Mode> {
   return (await $.store.get('mode').catch(() => undefined)) === 'ask' ? 'ask' : 'continue'
 }
 
-/** Sends a prompt; when it does not arrive the user sees `trouble`. */
+/**
+ * Sends a prompt; when it does not arrive the user sees `trouble`. The engine refuses it while a tool call is held, and a timer can
+ * run before that is over (seen live), so a refused one is tried again for ten minutes, or until a /clear. One that a hook dropped is not.
+ */
 async function submit($: EngineInterface, text: string, trouble: string): Promise<void> {
-  const sent = await $.prompt.submit({ text, wait: false }).catch(() => undefined)
-  if (sent === undefined || sent.drop !== undefined) $.ui.toast(trouble, { timeoutMs: 30_000 })
+  const asked = conversation
+  for (let tries = 1; tries <= 1200 && asked === conversation; tries++) {
+    try {
+      const sent = await $.prompt.submit({ text, wait: false })
+      if (sent.drop === undefined) return
+      break
+    } catch (error) {
+      if (tries === 1) $.ui.log(`Prompt refused, trying again: ${error}`, { to: 'debug' })
+      await $.clock.sleep(500)
+    }
+  }
+  if (asked === conversation) $.ui.toast(trouble, { timeoutMs: 30_000 })
+}
+
+/** Ends a running countdown without clearing. The path stays in the transcript, for a session the user starts by hand. */
+async function stopCountdown($: EngineInterface): Promise<void> {
+  const path = waitingFor
+  if (path === undefined) return
+  waitingFor = undefined
+  $.ui.log(`Stopped, nothing is cleared. The handoff is saved. To go on in a new session, type there: go on from ${path}`)
+  await update($, secondsLeft, () => null)
+}
+
+/** Shows the countdown. Resolves true when it ran out, false when it was stopped. */
+async function countDown($: EngineInterface, path: string): Promise<boolean> {
+  waitingFor = path
+  for (let left = COUNTDOWN; left > 0 && waitingFor !== undefined; left--) {
+    await update($, secondsLeft, () => left).catch(() => undefined) // not drawn is no reason to stay at the cap
+    await $.clock.sleep(1000)
+  }
+  if (waitingFor === undefined) return false
+  waitingFor = undefined
+  await update($, secondsLeft, () => null).catch(() => undefined)
+  return true
 }
 
 /**
@@ -133,6 +181,7 @@ async function clearAndGoOn($: EngineInterface, path: string, since: number): Pr
     $.ui.toast(`Not cleared: ${path} was not updated.`, { timeoutMs: 30_000 })
     return
   }
+  if (!(await countDown($, path))) return
   isClearing = true
   try {
     await $.command.run({ command: 'clear' })
@@ -189,6 +238,7 @@ export const register: Register = on => {
       description: `What happens at ${MAX / 1000}K tokens: save and continue by itself, or save and ask`,
       argumentHint: 'continue | ask | resume <handoff file> | resume off',
     })
+    await update($, secondsLeft, () => null) // a reload during the countdown ended its timer
     lead ??= (await $.state.get(LEAD)).value
     if (lead === undefined) {
       // Installed or updated while the session was open: what it worked with stands in its conversation.
@@ -228,6 +278,25 @@ export const register: Register = on => {
     }
   })
 
+  // The countdown. Its button: a click, or the key 1 while the prompt is empty.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const left = await read($, secondsLeft)
+    if (left === null) return next(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    return (
+      <Box gap={1}>
+        <Text>Handoff saved. /clear and go on in {left} s</Text>
+        <Button key="stop" hotkey="1" label="Stop (1)" onPress={() => stopCountdown($)} />
+      </Box>
+    )
+  })
+
+  // A message of the user during the countdown: they take over, and /clear must not hit the turn it starts.
+  on('prompt.submit', async ($, e, next) => {
+    if (['composer', 'bridge', 'sdk'].includes(e.origin?.kind)) await stopCountdown($)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   // The end of the saving turn. Other turns, and those of agents, do not carry the line.
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
@@ -245,7 +314,9 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     if (e.reason === 'clear') {
       announced = 0
+      conversation += 1
       savingSince = undefined
+      if (!isClearing) await stopCountdown($) // the user's own /clear during the countdown
       toStop.clear()
       isFresh = true
       draw($, 0, LEVELS[0]!.mark)
