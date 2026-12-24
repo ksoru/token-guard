@@ -1,1 +1,1 @@
-{ "name": "token-guard", "version": "1.0.0", "license": "MIT", "author": { "name": "ksoru" }, "description": "Shows the context of this session as used/400K under the prompt, warns at 200K and 300K, and at 400K has the session stop, save its handoff and ask." }
+{ "name": "token-guard", "version": "1.1.0", "license": "MIT", "author": { "name": "ksoru" }, "description": "Shows the context of this session as used/400K under the prompt, warns at 200K and 300K, and at 400K has the session stop, save its handoff and ask." }

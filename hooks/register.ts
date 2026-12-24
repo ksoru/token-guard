@@ -16,7 +16,11 @@ const LEVELS = [
 const STOP = `The context of this session reached its cap of ${MAX / 1000}K tokens. The user set this rule in token-guard: stop now, save everything, then ask.
 1. Start nothing new: no new step, agent, build or test. Leave the files you are editing in a consistent state.
 2. Agents still running were just told to save their work and report. Collect their reports; stop every agent, workflow and background task that is still running (TaskStop, only those of this session) and look at what it left on disk.
-3. Write everything into the project's handoff file (\`<project>-handoff.md\`, in its own sections; create it when there is none): what is done and proved, what is half done and where, uncommitted files, what each agent finished and did not finish, decisions, open questions of the user, the exact next step.
+3. Save all progress in the handoff file:
+   - Use the one this session already works with: the handoff it was started from, read or wrote, or the one the project's instructions name. Otherwise look for a \`*handoff*.md\` in the root of the project you worked on. Of several, take the one of the work done in this session; never write into the handoff of other work. Worked on several projects: each gets its own part in its own file.
+   - Update it in place and keep its structure, language and rules: what is done and proved, what is half done and where, uncommitted files, what each agent finished and did not finish, decisions, open questions of the user, the exact next step. Remove nothing that is still true.
+   - Only when there is none, create \`<project>-handoff.md\` in the project's root (the working folder when it is no project). Keep it short, about the latest work only: what the user asked for, what was done last, files changed, what is not finished, the next step.
+   - Tell the user the full path of the file.
 4. Then ask the user what to do, with AskUserQuestion: go on in a new session from the handoff (recommended), /compact and go on, or go on here. Do nothing else until they answer.`
 
 // What each agent that was running at that moment reads after its next tool result.

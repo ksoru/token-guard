@@ -12,7 +12,9 @@ The longer a session gets, the more every request costs and the easier details g
 
 1. **The session is told to stop** after the tool call that is running. An idle session is woken up for it.
 2. **Running agents are told too**, after their next tool call: save your work, end with a short report.
-3. **Everything goes into `<project>-handoff.md`**: what is done, what is half done and where, what each agent finished, open questions, the exact next step.
+3. **Everything goes into your handoff file**: what is done, what is half done and where, what each agent finished, open questions, the exact next step.
+   - **You already use one?** The session updates the handoff it is working with, in its own structure. With several in the project it takes the one of the current work and leaves the others alone.
+   - **You have none?** It creates a short `<project>-handoff.md` with the latest work: what you asked for, what was done last, changed files, what is unfinished, the next step.
 4. **You are asked how to go on**: a new session from the handoff, `/compact`, or go on here.
 
 It is a request the model follows, not a forced stop. Esc still stops everything at once.
@@ -47,7 +49,7 @@ claude plugin validate .
 claude plugin test .
 ```
 
-Version 1.0.0 is a complete rewrite. The earlier version (successor sessions, mailbox, agent watcher) is in the history at `ca4367b`.
+Version 1.0 was a complete rewrite. The earlier version (successor sessions, mailbox, agent watcher) is in the history at `ca4367b`.
 
 ## License
 

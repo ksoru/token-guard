@@ -48,7 +48,8 @@ test('HUD follows the context and each limit warns once', async ($, on) => {
     expect(warnings.join(' ')).toBe(warned)
     expect(told.length).toBe(warned.includes('400K') ? 1 : 0) // only the cap speaks to the session, once
   }
-  expect(told[0]).toMatch(/handoff/)
+  expect(told[0]).toMatch(/already works with/)
+  expect(told[0]).toMatch(/Only when there is none, create `<project>-handoff.md`/)
 })
 
 // Agents running at the cap are told once; the main loop and an agent started later are not.
