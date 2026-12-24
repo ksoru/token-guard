@@ -48,3 +48,7 @@ claude plugin test .
 ```
 
 Version 1.0.0 is a complete rewrite. The earlier version (successor sessions, mailbox, agent watcher) is in the history at `ca4367b`.
+
+## License
+
+[MIT](LICENSE)
