@@ -94,8 +94,8 @@ export function handoffsIn(call: Record<string, unknown>, cwd: string): string[]
 }
 
 /** Follows the handoff of this session: the first one a conversation touches, then any other one it edits. A mere look at the handoff of other work changes nothing. */
-async function follow($: EngineInterface, call: Record<string, unknown>): Promise<void> {
-  const isEdit = call.tool === 'Edit' || call.tool === 'Write'
+async function follow($: EngineInterface, call: Record<string, unknown>, tool = call.tool): Promise<void> {
+  const isEdit = tool === 'Edit' || tool === 'Write'
   if (!isFresh && !isEdit) return
   const path = handoffsIn(call, await $.session.cwd())[0]
   if (path === undefined) return
@@ -190,6 +190,12 @@ export const register: Register = on => {
       argumentHint: 'continue | ask | resume <handoff file> | resume off',
     })
     lead ??= (await $.state.get(LEAD)).value
+    if (lead === undefined) {
+      // Installed or updated while the session was open: what it worked with stands in its conversation.
+      const rows = await $.session.messages().catch(() => [])
+      for (const row of Array.isArray(rows) ? rows : [])
+        for (const use of row.toolUses ?? []) await follow($, use.input as Record<string, unknown>, use.tool)
+    }
     await refresh($, true)
     return started
   }).catch(($, e, next) => next(e))

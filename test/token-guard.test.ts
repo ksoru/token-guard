@@ -27,6 +27,7 @@ test('HUD follows the context and each limit warns once', async ($, on) => {
   })
   on('agent.list', () => ({ value: [] }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.messages', () => ({ value: [] }))
   on('command.register', (_, e) => ({ value: { command: e.name } }) as never)
   on('tool.call', () => ({ result: {} }))
 
@@ -99,6 +100,7 @@ test('a resumed session above the cap is told at its first tool call', async ($,
   })
   on('agent.list', () => ({ value: [] }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.messages', () => ({ value: [] }))
   on('command.register', (_, e) => ({ value: { command: e.name } }) as never)
   on('tool.call', () => ({ result: {} }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -313,4 +315,24 @@ test('after /clear each session goes on with its own handoff, and only a chosen 
   expect(s.calls.length).toBe(1)
   await command('resume off')
   expect(await clear()).toBe('')
+})
+
+test('a session that was open before the plugin was loaded finds its handoff in the conversation', async ($, on) => {
+  const s = session(on)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }) as never)
+  const use = (tool: string, input: object) => ({ role: 'assistant', text: '', toolUses: [{ tool_use_id: 'x', tool, input }] })
+  on('session.messages', () => ({
+    value: [
+      { role: 'user', text: 'go on', toolUses: [] },
+      use('Bash', { command: 'cd /d/Dev/winri-lead && cat winri-handoff.md' }),
+      use('Bash', { command: 'cat /d/Dev/other/other-handoff.md' }),
+    ],
+  }) as never)
+  await $.command.run({ command: 'token-guard', args: 'resume D:/Dev/winri-lead/winri-handoff.md' } as never)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.session.end(end('clear'))
+  await $.classic.SessionStart({ source: 'clear' } as never)
+  await s.clock.advance(0)
+  expect(s.calls.join()).toMatch(/^Resume the handoff D:\/Dev\/winri-lead\/winri-handoff\.md/)
 })
