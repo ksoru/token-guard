@@ -1,7 +1,8 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 // The most tokens a session should reach. It is the user's own limit, not the model's window.
-const MAX = 400_000
+// Below the automatic compaction of Claude Code: seen at 363K-373K tokens (December 2026), so about 45K are left for saving. Above it the cap is never reached.
+const MAX = 320_000
 
 // Lowest first. `from` = tokens where the level starts, `mark` = its colour in the HUD,
 // `text` = the notification shown once on reaching it, `seconds` = how long that stays.
@@ -9,7 +10,7 @@ const LEVELS = [
   { from: 0, mark: '🟢', text: '', seconds: 0 },
   { from: 200_000, mark: '🟡', text: 'Context at 200K: plan a good point to stop.', seconds: 8 },
   { from: 300_000, mark: '🟠', text: 'Context at 300K: finish this step, save the handoff, then stop.', seconds: 15 },
-  { from: MAX, mark: '🔴', text: 'Context at 400K: the session is told to stop, save the handoff and ask you.', seconds: 30 },
+  { from: MAX, mark: '🔴', text: 'Context at 320K: the session is told to stop, save the handoff and ask you.', seconds: 30 },
 ]
 
 // What the session reads at MAX. The steps are the user's own rule.
