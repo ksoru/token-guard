@@ -20,13 +20,18 @@ const COUNTDOWN = 15
 // What happens once the handoff is saved: `continue` = /clear, then go on from the handoff; `ask` = stop and ask the user.
 type Mode = 'continue' | 'ask'
 
+// The most a handoff should hold, in KB: about 5K tokens, read again by every session that starts from it.
+const HANDOFF_KB = 20
+
 // What the session reads at MAX. The steps are the user's own rule.
 const SAVE = `The context of this session reached its cap of ${MAX / 1000}K tokens. The user set this rule in token-guard: stop now and save everything.
 1. Start nothing new: no new step, agent, build or test. Leave the files you are editing in a consistent state.
 2. Agents still running were just told to save their work and report. Collect their reports; stop every agent, workflow and background task that is still running (TaskStop, only those of this session) and look at what it left on disk.
 3. Save all progress in the handoff file:
    - Use the one this session already works with: the handoff it was started from, read or wrote, or the one the project's instructions name. Otherwise look for a \`*handoff*.md\` in the root of the project you worked on. Of several, take the one of the work done in this session; never write into the handoff of other work. Worked on several projects: each gets its own part in its own file.
-   - Update it in place and keep its structure, language and rules: what is done and proved, what is half done and where, uncommitted files, what each agent finished and did not finish, decisions, open questions of the user, the exact next step. Remove nothing that is still true.
+   - Update it in place and keep its structure, language and rules: what is done and proved, what is half done and where, uncommitted files, what each agent finished and did not finish, decisions, open questions of the user, the exact next step. Replace what is outdated instead of adding a newer block above it.
+   - Keep it under ${HANDOFF_KB} KB, because every new session reads all of it; look at its real size after writing. When it is larger, move finished work, history and details word for word into an archive file (the project's own log if it has one, else \`<project>-history.md\` beside it; no "handoff" in a new archive's name). Always keep in the handoff: open work, the next step, the user's orders, limits, permissions and unanswered questions, and a link to the archive with the note "search it, never read it whole". Lose nothing: write the archive first, then shorten.
+   - The same goes for other notes of your own that every session reads whole, such as progress or state files. Never shorten the user's own instructions (CLAUDE.md, rules, memory).
    - Only when there is none, create \`<project>-handoff.md\` in the project's root (the working folder when it is no project). Keep it short, about the latest work only: what the user asked for, what was done last, files changed, what is not finished, the next step.
    - Tell the user the full path of the file.
 `

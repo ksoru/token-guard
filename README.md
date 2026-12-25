@@ -15,6 +15,7 @@ The longer a session gets, the more every request costs and the easier details g
 3. **Everything goes into your handoff file**: what is done, what is half done and where, what each agent finished, open questions, the exact next step.
    - **You already use one?** The session updates the handoff it is working with, in its own structure. With several in the project it takes the one of the current work and leaves the others alone.
    - **You have none?** It creates a short `<project>-handoff.md` with the latest work: what you asked for, what was done last, changed files, what is unfinished, the next step.
+   - **It stays small.** Every new session reads the whole file, so the session is told to keep it under 20 KB: finished work and history move word for word into an archive file that is only searched. Open work, your orders and limits stay.
 4. **The conversation is cleared and goes on**: token-guard runs `/clear` and starts the fresh conversation with the handoff file. Before that it counts down **15 seconds** above the prompt: click **Stop**, or press `1` with an empty prompt, and nothing is cleared. You can then quit and start a new session yourself; the path of the handoff stays in the transcript. Sending a message during the countdown stops it too. Nothing is cleared when the file was not really updated, when the session says it could not save everything, or when you interrupt the saving.
 
 ## Go on by itself, or ask

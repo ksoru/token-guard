@@ -205,6 +205,7 @@ test('continue: saved, cleared, and the next conversation starts from the file',
   await $.tool.call({ tool: 'Bash', command: 'ls' })
   await s.clock.advance(0)
   expect(s.calls[0]).toMatch(/HANDOFF SAVED:/)
+  expect(s.calls[0]).toMatch(/under 20 KB/) // the size rule reaches the session, with its number
   await $.turn.complete(complete(SAVED_LINE, { agentId: 'a1' })) // an agent's answer counts for nothing
   await s.clock.advance(0)
   expect(s.calls.length).toBe(1)
